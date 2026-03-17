@@ -1,5 +1,6 @@
 import type { Params, RouteObject } from "../router/utils";
-import { matchRoutes } from "../router/utils";
+import type { RouteBranch } from "../router/utils";
+import { matchRoutesImpl } from "../router/utils";
 import type { ServerRoute } from "./routes";
 
 export interface RouteMatch<Route> {
@@ -12,11 +13,14 @@ export function matchServerRoutes(
   routes: ServerRoute[],
   pathname: string,
   basename?: string,
+  branches?: RouteBranch[],
 ): RouteMatch<ServerRoute>[] | null {
-  let matches = matchRoutes(
+  let matches = matchRoutesImpl(
     routes as unknown as RouteObject[],
     pathname,
-    basename,
+    basename ?? "/",
+    false,
+    branches,
   );
   if (!matches) return null;
 

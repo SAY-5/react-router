@@ -984,6 +984,7 @@ export function matchRoutesImpl<
   locationArg: Partial<Location> | string,
   basename: string,
   allowPartial: boolean,
+  precomputedBranches?: RouteBranch<RouteObjectType>[],
 ): RouteMatch<string, RouteObjectType>[] | null {
   let location =
     typeof locationArg === "string" ? parsePath(locationArg) : locationArg;
@@ -994,8 +995,7 @@ export function matchRoutesImpl<
     return null;
   }
 
-  let branches = flattenRoutes(routes);
-  rankRouteBranches(branches);
+  let branches = precomputedBranches ?? flattenAndRankRoutes(routes);
 
   let matches = null;
   for (let i = 0; matches == null && i < branches.length; ++i) {
@@ -1066,10 +1066,20 @@ interface RouteMeta<RouteObjectType extends RouteObject = RouteObject> {
   route: RouteObjectType;
 }
 
-interface RouteBranch<RouteObjectType extends RouteObject = RouteObject> {
+export interface RouteBranch<
+  RouteObjectType extends RouteObject = RouteObject,
+> {
   path: string;
   score: number;
   routesMeta: RouteMeta<RouteObjectType>[];
+}
+
+export function flattenAndRankRoutes<
+  RouteObjectType extends RouteObject = RouteObject,
+>(routes: RouteObjectType[]): RouteBranch<RouteObjectType>[] {
+  let branches = flattenRoutes(routes);
+  rankRouteBranches(branches);
+  return branches;
 }
 
 function flattenRoutes<RouteObjectType extends RouteObject = RouteObject>(

@@ -1,9 +1,10 @@
 import type { StaticHandler, StaticHandlerContext } from "../router/router";
-import type { ErrorResponse } from "../router/utils";
-import { RouterContextProvider } from "../router/utils";
+import type { ErrorResponse, RouteBranch, RouteObject } from "../router/utils";
 import {
   isRouteErrorResponse,
   ErrorResponseImpl,
+  flattenAndRankRoutes,
+  RouterContextProvider,
   stripBasename,
 } from "../router/utils";
 import {
@@ -57,6 +58,13 @@ function derive(build: ServerBuild, mode?: string) {
   let routes = createRoutes(build.routes);
   let dataRoutes = createStaticHandlerDataRoutes(build.routes, build.future);
   let serverMode = isServerMode(mode) ? mode : ServerMode.Production;
+
+  // Pre-compute flattened/ranked route branches for production and test modes.
+  // In development, routes can be added dynamically so we skip caching.
+  let cachedBranches: RouteBranch[] | undefined =
+    serverMode === ServerMode.Production
+      ? flattenAndRankRoutes(routes as unknown as RouteObject[])
+      : undefined;
   let staticHandler = createStaticHandler(dataRoutes, {
     basename: build.basename,
     unstable_instrumentations: build.entry.module.unstable_instrumentations,
@@ -188,7 +196,12 @@ function derive(build: ServerBuild, mode?: string) {
     );
     if (requestUrl.pathname === manifestUrl) {
       try {
-        let res = await handleManifestRequest(build, routes, requestUrl);
+        let res = await handleManifestRequest(
+          build,
+          routes,
+          requestUrl,
+          cachedBranches,
+        );
         return res;
       } catch (e) {
         handleError(e);
@@ -196,7 +209,12 @@ function derive(build: ServerBuild, mode?: string) {
       }
     }
 
-    let matches = matchServerRoutes(routes, normalizedPathname, build.basename);
+    let matches = matchServerRoutes(
+      routes,
+      normalizedPathname,
+      build.basename,
+      cachedBranches,
+    );
     if (matches && matches.length > 0) {
       Object.assign(params, matches[0].params);
     }
@@ -207,6 +225,7 @@ function derive(build: ServerBuild, mode?: string) {
         routes,
         normalizedPathname,
         build.basename,
+        cachedBranches,
       );
 
       response = await handleSingleFetchRequest(
@@ -358,6 +377,7 @@ async function handleManifestRequest(
   build: ServerBuild,
   routes: ServerRoute[],
   url: URL,
+  branches: RouteBranch[] | undefined,
 ) {
   if (build.assets.version !== url.searchParams.get("version")) {
     return new Response(null, {
@@ -395,7 +415,7 @@ async function handleManifestRequest(
     });
 
     for (let path of paths) {
-      let matches = matchServerRoutes(routes, path, build.basename);
+      let matches = matchServerRoutes(routes, path, build.basename, branches);
       if (matches) {
         for (let match of matches) {
           let routeId = match.route.id;
