@@ -220,14 +220,6 @@ function derive(build: ServerBuild, mode?: string) {
 
     let response: Response;
     if (requestUrl.pathname.endsWith(".data")) {
-      let singleFetchMatches = matchServerRoutes(
-        build.routes,
-        staticHandler.dataRoutes,
-        normalizedPathname,
-        build.basename,
-        staticHandler.branches,
-      );
-
       response = await handleSingleFetchRequest(
         serverMode,
         build,
@@ -250,7 +242,7 @@ function derive(build: ServerBuild, mode?: string) {
       if (build.entry.module.handleDataRequest) {
         response = await build.entry.module.handleDataRequest(response, {
           context: loadContext,
-          params: singleFetchMatches ? singleFetchMatches[0].params : {},
+          params: matches ? matches[0].params : {},
           request,
         });
 
@@ -569,6 +561,7 @@ async function handleDocumentRequest(
     };
     let entryContext: EntryContext = {
       manifest: build.assets,
+      branches: staticHandler.branches,
       routeModules: createEntryRouteModules(build.routes),
       staticHandlerContext: context,
       criticalCss,

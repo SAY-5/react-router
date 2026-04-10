@@ -116,6 +116,22 @@ export interface Router {
    * @private
    * PRIVATE - DO NOT USE
    *
+   * Return the route branches for this router instance
+   */
+  get branches(): RouteBranch<DataRouteObject>[] | undefined;
+
+  /**
+   * @private
+   * PRIVATE - DO NOT USE
+   *
+   * Return the manifest for this router instance
+   */
+  get manifest(): RouteManifest;
+
+  /**
+   * @private
+   * PRIVATE - DO NOT USE
+   *
    * Return the window associated with the router
    */
   get window(): RouterInit["window"];
@@ -3795,6 +3811,12 @@ export function createRouter(init: RouterInit): Router {
     },
     get routes() {
       return dataRoutes.stableRoutes;
+    },
+    get branches() {
+      return dataRoutes.branches;
+    },
+    get manifest() {
+      return manifest;
     },
     get window() {
       return routerWindow;
