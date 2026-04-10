@@ -1,7 +1,7 @@
-import type { Params, RouteObject } from "../router/utils";
+import type { DataRouteObject, Params, RouteObject } from "../router/utils";
 import type { RouteBranch } from "../router/utils";
 import { matchRoutesImpl } from "../router/utils";
-import type { ServerRoute } from "./routes";
+import type { ServerRoute, ServerRouteManifest } from "./routes";
 
 export interface RouteMatch<Route> {
   params: Params;
@@ -10,13 +10,14 @@ export interface RouteMatch<Route> {
 }
 
 export function matchServerRoutes(
-  routes: ServerRoute[],
+  manifest: ServerRouteManifest,
+  dataRoutes: DataRouteObject[],
   pathname: string,
   basename?: string,
-  branches?: RouteBranch[],
-): RouteMatch<ServerRoute>[] | null {
+  branches?: RouteBranch<DataRouteObject>[],
+): RouteMatch<Omit<ServerRoute, "children">>[] | null {
   let matches = matchRoutesImpl(
-    routes as unknown as RouteObject[],
+    dataRoutes,
     pathname,
     basename ?? "/",
     false,
@@ -27,6 +28,6 @@ export function matchServerRoutes(
   return matches.map((match) => ({
     params: match.params,
     pathname: match.pathname,
-    route: match.route as unknown as ServerRoute,
+    route: manifest[match.route.id]!,
   }));
 }

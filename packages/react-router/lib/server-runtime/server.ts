@@ -1,9 +1,12 @@
 import type { StaticHandler, StaticHandlerContext } from "../router/router";
-import type { ErrorResponse, RouteBranch, RouteObject } from "../router/utils";
+import type {
+  DataRouteObject,
+  ErrorResponse,
+  RouteBranch,
+} from "../router/utils";
 import {
   isRouteErrorResponse,
   ErrorResponseImpl,
-  flattenAndRankRoutes,
   RouterContextProvider,
   stripBasename,
 } from "../router/utils";
@@ -22,7 +25,7 @@ import { ServerMode, isServerMode } from "./mode";
 import type { RouteMatch } from "./routeMatching";
 import { matchServerRoutes } from "./routeMatching";
 import type { ServerRoute } from "./routes";
-import { createStaticHandlerDataRoutes, createRoutes } from "./routes";
+import { createStaticHandlerDataRoutes } from "./routes";
 import type { ServerHandoff } from "./serverHandoff";
 import { createServerHandoffString } from "./serverHandoff";
 import { getBuildTimeHeader, getDevServerHooks } from "./dev";
@@ -36,7 +39,7 @@ import {
 import { getDocumentHeaders } from "./headers";
 import type { EntryRoute } from "../dom/ssr/routes";
 import type { MiddlewareEnabled } from "../types/future";
-import { getManifestPath } from "../dom/ssr/fog-of-war";
+import { URL_LIMIT, getManifestPath } from "../dom/ssr/fog-of-war";
 import type { unstable_InstrumentRequestHandlerFunction } from "../router/instrumentation";
 import { instrumentHandler } from "../router/instrumentation";
 import { throwIfPotentialCSRFAttack } from "../actions";
@@ -55,20 +58,15 @@ export type CreateRequestHandlerFunction = (
 ) => RequestHandler;
 
 function derive(build: ServerBuild, mode?: string) {
-  let routes = createRoutes(build.routes);
-  let dataRoutes = createStaticHandlerDataRoutes(build.routes, build.future);
   let serverMode = isServerMode(mode) ? mode : ServerMode.Production;
-
-  // Pre-compute flattened/ranked route branches for production and test modes.
-  // In development, routes can be added dynamically so we skip caching.
-  let cachedBranches: RouteBranch[] | undefined =
-    serverMode === ServerMode.Production
-      ? flattenAndRankRoutes(routes as unknown as RouteObject[])
-      : undefined;
-  let staticHandler = createStaticHandler(dataRoutes, {
-    basename: build.basename,
-    unstable_instrumentations: build.entry.module.unstable_instrumentations,
-  });
+  let staticHandler = createStaticHandler(
+    createStaticHandlerDataRoutes(build.routes, build.future),
+    {
+      basename: build.basename,
+      unstable_instrumentations: build.entry.module.unstable_instrumentations,
+      future: build.future,
+    },
+  );
 
   let errorHandler =
     build.entry.module.handleError ||
@@ -198,9 +196,9 @@ function derive(build: ServerBuild, mode?: string) {
       try {
         let res = await handleManifestRequest(
           build,
-          routes,
+          staticHandler.dataRoutes,
           requestUrl,
-          cachedBranches,
+          staticHandler.branches,
         );
         return res;
       } catch (e) {
@@ -210,10 +208,11 @@ function derive(build: ServerBuild, mode?: string) {
     }
 
     let matches = matchServerRoutes(
-      routes,
+      build.routes,
+      staticHandler.dataRoutes,
       normalizedPathname,
       build.basename,
-      cachedBranches,
+      staticHandler.branches,
     );
     if (matches && matches.length > 0) {
       Object.assign(params, matches[0].params);
@@ -222,10 +221,11 @@ function derive(build: ServerBuild, mode?: string) {
     let response: Response;
     if (requestUrl.pathname.endsWith(".data")) {
       let singleFetchMatches = matchServerRoutes(
-        routes,
+        build.routes,
+        staticHandler.dataRoutes,
         normalizedPathname,
         build.basename,
-        cachedBranches,
+        staticHandler.branches,
       );
 
       response = await handleSingleFetchRequest(
@@ -324,8 +324,6 @@ function derive(build: ServerBuild, mode?: string) {
   }
 
   return {
-    routes,
-    dataRoutes,
     serverMode,
     staticHandler,
     errorHandler,
@@ -338,7 +336,6 @@ export const createRequestHandler: CreateRequestHandlerFunction = (
   mode,
 ) => {
   let _build: ServerBuild;
-  let routes: ServerRoute[];
   let serverMode: ServerMode;
   let staticHandler: StaticHandler;
   let errorHandler: HandleErrorFunction;
@@ -349,20 +346,17 @@ export const createRequestHandler: CreateRequestHandlerFunction = (
 
     if (typeof build === "function") {
       let derived = derive(_build, mode);
-      routes = derived.routes;
       serverMode = derived.serverMode;
       staticHandler = derived.staticHandler;
       errorHandler = derived.errorHandler;
       _requestHandler = derived.requestHandler;
     } else if (
-      !routes ||
       !serverMode ||
       !staticHandler ||
       !errorHandler ||
       !_requestHandler
     ) {
       let derived = derive(_build, mode);
-      routes = derived.routes;
       serverMode = derived.serverMode;
       staticHandler = derived.staticHandler;
       errorHandler = derived.errorHandler;
@@ -375,9 +369,9 @@ export const createRequestHandler: CreateRequestHandlerFunction = (
 
 async function handleManifestRequest(
   build: ServerBuild,
-  routes: ServerRoute[],
+  dataRoutes: DataRouteObject[],
   url: URL,
-  branches: RouteBranch[] | undefined,
+  branches: RouteBranch<DataRouteObject>[] | undefined,
 ) {
   if (build.assets.version !== url.searchParams.get("version")) {
     return new Response(null, {
@@ -385,6 +379,13 @@ async function handleManifestRequest(
       headers: {
         "X-Remix-Reload-Document": "true",
       },
+    });
+  }
+
+  if (url.toString().length > URL_LIMIT) {
+    return new Response(null, {
+      statusText: "Bad Request",
+      status: 400,
     });
   }
 
@@ -415,7 +416,13 @@ async function handleManifestRequest(
     });
 
     for (let path of paths) {
-      let matches = matchServerRoutes(routes, path, build.basename, branches);
+      let matches = matchServerRoutes(
+        build.routes,
+        dataRoutes,
+        path,
+        build.basename,
+        branches,
+      );
       if (matches) {
         for (let match of matches) {
           let routeId = match.route.id;
